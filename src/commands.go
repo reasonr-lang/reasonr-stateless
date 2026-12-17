@@ -52,7 +52,7 @@ func timersCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 }
 
 // dispatchCommand is reasonrd dispatch retry [--consumer c]: the dead
-// letters of the main store's effect stream are delivered again (after the
+// letters of the main stores' effect streams are delivered again (after the
 // recipient is fixed); the delivered ones are deleted.
 func dispatchCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs, cfg, model := flags("dispatch retry", stderr)
@@ -66,16 +66,21 @@ func dispatchCommand(ctx context.Context, args []string, stdout, stderr io.Write
 	}
 	defer t.Close()
 	e, ok := t.Engine.(*engine)
-	if !ok || e.effects == nil {
+	if !ok || len(e.streams) == 0 {
 		fmt.Fprintln(stderr, "reasonrd: the configuration has no effect stream consumers (the stateless engine)")
 		return 2
 	}
-	n, err := e.effects.Retry(e.h.Coordinator())(ctx, *consumer)
-	if err != nil {
-		fmt.Fprintf(stderr, "reasonrd: %v\n", err)
-		return 1
+	// Every main store's stream (compiler plan 0047, A8).
+	total := 0
+	for _, s := range e.streams {
+		n, err := s.effects.Retry(s.coord)(ctx, *consumer)
+		if err != nil {
+			fmt.Fprintf(stderr, "reasonrd: %v\n", err)
+			return 1
+		}
+		total += n
 	}
-	fmt.Fprintf(stdout, "dead letters delivered: %d\n", n)
+	fmt.Fprintf(stdout, "dead letters delivered: %d\n", total)
 	return 0
 }
 
