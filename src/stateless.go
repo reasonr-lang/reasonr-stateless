@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/tycheg/reasonr-engine/kind"
+	"github.com/tycheg/reasonr-engine/kind/obs"
 	"github.com/tycheg/reasonr-engine/port"
 )
 
@@ -84,6 +85,7 @@ type engine struct {
 	k        kind.Kernel
 	streams  []stream
 	interval time.Duration
+	meter    *obs.Meter
 }
 
 func (e *engine) Executor() kind.Executor { return e.k }
@@ -144,31 +146,39 @@ func (e *engine) runTimers(ctx context.Context) error {
 // the kernel logs faults and postpones the timer.
 func (e *engine) fireDue(ctx context.Context) {
 	tenants, all := e.h.TimerTenants()
+	var late time.Duration
 	if all {
-		e.fire(ctx, "")
-		return
+		late = e.fire(ctx, "")
 	}
 	for _, t := range tenants {
-		e.fire(ctx, t)
+		late = max(late, e.fire(ctx, t))
 	}
+	if e.meter == nil {
+		e.meter = obs.New(e.h.Metrics(), obs.Options{})
+	}
+	e.meter.Lag("timers", "timers", late)
 }
 
-// fire runs the fired timers of the tenant tenant ("" — of all).
-func (e *engine) fire(ctx context.Context, tenant port.Tenant) {
+// fire runs the fired timers of the tenant tenant ("" — of all) and
+// returns how late the most overdue of them was.
+func (e *engine) fire(ctx context.Context, tenant port.Tenant) (late time.Duration) {
 	k := e.k
 	for ctx.Err() == nil {
-		ts, err := e.h.Timers().Lease(ctx, port.LeaseRequest{Tenant: tenant, Now: k.Clock().Now(tenant), Limit: timerBatch, TTL: kind.TimerLease})
+		now := k.Clock().Now(tenant)
+		ts, err := e.h.Timers().Lease(ctx, port.LeaseRequest{Tenant: tenant, Now: now, Limit: timerBatch, TTL: kind.TimerLease})
 		if err != nil {
 			e.h.Log().Error("timers not selected", "error", err)
-			return
+			return late
 		}
 		for i := range ts {
+			late = max(late, now.Sub(ts[i].At.Add(-ts[i].Offset)))
 			if res, err := k.Fire(ctx, &ts[i]); err == nil && res != nil {
 				res.Release()
 			}
 		}
 		if len(ts) < timerBatch {
-			return
+			return late
 		}
 	}
+	return late
 }
