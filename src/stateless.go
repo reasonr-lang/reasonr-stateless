@@ -53,9 +53,11 @@ func (Kind) Open(_ context.Context, h kind.Host) (kind.Engine, error) {
 			continue // a main store without an outbox: no effect stream
 		}
 		var consumers []kind.Consumer
-		if cfg.Contexts != nil {
-			// A process of some bounded contexts: events of other bounded
-			// contexts go to the ACL reactions of its own (RFC §23.2).
+		if cfg.Contexts != nil || len(cfg.ContextMain) > 0 {
+			// A process of some bounded contexts, or of contexts with stores
+			// of their own (compiler plan 0050): events of other bounded
+			// contexts, or of another store, go to the ACL reactions of its
+			// own (RFC §23.2).
 			consumers = append(consumers, h.ACL(cfg.Contexts, h.Programs(), k.Deliver))
 		}
 		queue, _ := ms.Store.(kind.RequestQueue)
