@@ -6,7 +6,7 @@ GO ?= go
 # such files when it reuses a cached result: -count=1.
 COMPILER = $$($(GO) list -m -f '{{.Dir}}' github.com/tycheg/reasonr-compiler)
 
-.PHONY: all check fmt-check vet lint test test-race modules
+.PHONY: all check fmt-check vet lint test test-race modules api-diff
 
 all: check
 
@@ -30,3 +30,8 @@ test-race: modules
 modules:
 	$(GO) build -o bin/reasonr github.com/tycheg/reasonr-compiler/cmd/reasonr
 	cd "$(COMPILER)/examples/taxi" && $(CURDIR)/bin/reasonr mod download
+
+# The Go API changes since the last release (compiler plan 0056, F3): an
+# incompatible one fails unless a commit says why (Breaks-API: <why>).
+api-diff:
+	ci/api-diff.sh .
