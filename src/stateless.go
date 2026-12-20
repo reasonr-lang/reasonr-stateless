@@ -13,10 +13,11 @@ package stateless
 import (
 	"context"
 	"errors"
+	"fmt"
+	"sync"
 	"time"
 
 	"github.com/tycheg/reasonr-engine/kind"
-	"github.com/tycheg/reasonr-engine/kind/obs"
 	"github.com/tycheg/reasonr-engine/port"
 )
 
@@ -36,6 +37,12 @@ const TimerInterval = time.Second
 // timerBatch is how many fired timers one lease takes.
 const timerBatch = 100
 
+// TimerWorkers is how many fired timers of a lease run at once by default
+// (stateless.timer_workers): each is a unit of work with its commit, so
+// one at a time the role fell behind the timers a load sets (the pilot's
+// offers and reminders: ~50 a second on PostgreSQL).
+const TimerWorkers = 16
+
 // Open opens the engine on the host: the executor is a kernel over the main
 // store (the host's configuration); the effect stream of each main store —
 // state's, and the own stores of tenants placed apart (compiler plan 0047,
@@ -45,7 +52,18 @@ func (Kind) Open(_ context.Context, h kind.Host) (kind.Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &engine{h: h, k: k, interval: TimerInterval}
+	e := &engine{h: h, k: k, interval: TimerInterval, workers: TimerWorkers}
+	if n := h.Settings(); n != nil {
+		if err := n.Only("timer_workers"); err != nil {
+			return nil, fmt.Errorf("stateless: %w", err)
+		}
+		if e.workers, err = n.Int("timer_workers", TimerWorkers); err != nil {
+			return nil, fmt.Errorf("stateless: %w", err)
+		}
+		if e.workers < 1 {
+			return nil, fmt.Errorf("stateless.timer_workers: at least 1")
+		}
+	}
 	cfg := h.Config()
 	for _, ms := range h.MainStores() {
 		src, ok := ms.Store.(kind.EffectSource)
@@ -87,7 +105,8 @@ type engine struct {
 	k        kind.Kernel
 	streams  []stream
 	interval time.Duration
-	meter    *obs.Meter
+	workers  int // fired timers of a lease run at once
+	lag      port.Gauge
 }
 
 func (e *engine) Executor() kind.Executor { return e.k }
@@ -155,10 +174,10 @@ func (e *engine) fireDue(ctx context.Context) {
 	for _, t := range tenants {
 		late = max(late, e.fire(ctx, t))
 	}
-	if e.meter == nil {
-		e.meter = obs.New(e.h.Metrics(), obs.Options{})
+	if e.lag == nil {
+		e.lag = e.h.Gauge("reasonr_lag_seconds")
 	}
-	e.meter.Lag("timers", "timers", late)
+	e.lag.Set(max(late, 0).Seconds(), "timers", "timers")
 }
 
 // fire runs the fired timers of the tenant tenant ("" — of all) and
@@ -172,12 +191,22 @@ func (e *engine) fire(ctx context.Context, tenant port.Tenant) (late time.Durati
 			e.h.Log().Error("timers not selected", "error", err)
 			return late
 		}
+		// The lease's timers run e.workers at once; timers of one entity
+		// that meet are a version conflict the kernel repeats.
+		sem := make(chan struct{}, max(e.workers, 1))
+		var wg sync.WaitGroup
 		for i := range ts {
 			late = max(late, now.Sub(ts[i].At.Add(-ts[i].Offset)))
-			if res, err := k.Fire(ctx, &ts[i]); err == nil && res != nil {
-				res.Release()
-			}
+			sem <- struct{}{}
+			wg.Add(1)
+			go func(t *kind.LeasedTimer) {
+				defer func() { <-sem; wg.Done() }()
+				if res, err := k.Fire(ctx, t); err == nil && res != nil {
+					res.Release()
+				}
+			}(&ts[i])
 		}
+		wg.Wait()
 		if len(ts) < timerBatch {
 			return late
 		}
