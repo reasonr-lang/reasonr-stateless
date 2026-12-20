@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/tycheg/reasonr-engine/kind"
-	"github.com/tycheg/reasonr-engine/kind/obs"
 	"github.com/tycheg/reasonr-engine/port"
 )
 
@@ -87,7 +86,7 @@ type engine struct {
 	k        kind.Kernel
 	streams  []stream
 	interval time.Duration
-	meter    *obs.Meter
+	lag      port.Gauge
 }
 
 func (e *engine) Executor() kind.Executor { return e.k }
@@ -155,10 +154,10 @@ func (e *engine) fireDue(ctx context.Context) {
 	for _, t := range tenants {
 		late = max(late, e.fire(ctx, t))
 	}
-	if e.meter == nil {
-		e.meter = obs.New(e.h.Metrics(), obs.Options{})
+	if e.lag == nil {
+		e.lag = e.h.Gauge("reasonr_lag_seconds")
 	}
-	e.meter.Lag("timers", "timers", late)
+	e.lag.Set(max(late, 0).Seconds(), "timers", "timers")
 }
 
 // fire runs the fired timers of the tenant tenant ("" — of all) and
