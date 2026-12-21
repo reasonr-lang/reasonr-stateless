@@ -17,8 +17,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tycheg/reasonr-engine/kind"
-	"github.com/tycheg/reasonr-engine/port"
+	"github.com/reasonr-lang/reasonr-engine/kind"
+	"github.com/reasonr-lang/reasonr-engine/port"
 )
 
 func init() { kind.RegisterKind("stateless", Kind{}) }

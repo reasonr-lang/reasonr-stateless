@@ -1,11 +1,11 @@
 # ReasonR stateless engine
 
-The stateless engine kind of the [ReasonR engine](https://github.com/tycheg/reasonr-engine) (RFC §30–31), `engine: stateless` in `engine.yaml` — the default. Every instance runs commands with the host's kernel over the main store; the store keeps the state, the timers and the outbox, and leases in it share the work between the instances. The kind adds the roles `timers` and `dispatch` ([docs/roles.md](docs/roles.md)).
+The stateless engine kind of the [ReasonR engine](https://github.com/reasonr-lang/reasonr-engine) (RFC §30–31), `engine: stateless` in `engine.yaml` — the default. Every instance runs commands with the host's kernel over the main store; the store keeps the state, the timers and the outbox, and leases in it share the work between the instances. The kind adds the roles `timers` and `dispatch` ([docs/roles.md](docs/roles.md)).
 
 A binary gets the kind by linking the package, as `reasonrd` does:
 
 ```go
-import _ "github.com/tycheg/reasonr-stateless/src"
+import _ "github.com/reasonr-lang/reasonr-stateless/src"
 ```
 
 The transactions are the database's: every instance runs commands with a kernel over the main store. The kind sees the engine only through `kind.Host` (`reasonr-engine/kind`) and registers itself with `kind.RegisterKind`.
