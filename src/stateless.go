@@ -48,22 +48,46 @@ const TimerWorkers = 16
 // state's, and the own stores of tenants placed apart (compiler plan 0047,
 // A8), each by its own positions and coordinator — is built here.
 func (Kind) Open(_ context.Context, h kind.Host) (kind.Engine, error) {
-	k, err := h.NewKernel(h.KernelConfig())
-	if err != nil {
-		return nil, err
-	}
-	e := &engine{h: h, k: k, interval: TimerInterval, workers: TimerWorkers}
+	e := &engine{h: h, interval: TimerInterval, workers: TimerWorkers}
+	kc := h.KernelConfig()
+	size, reads := "256MB", "cached"
 	if n := h.Settings(); n != nil {
-		if err := n.Only("timer_workers"); err != nil {
+		if err := n.Only("timer_workers", "cache", "reads"); err != nil {
 			return nil, fmt.Errorf("stateless: %w", err)
 		}
+		var err error
 		if e.workers, err = n.Int("timer_workers", TimerWorkers); err != nil {
 			return nil, fmt.Errorf("stateless: %w", err)
 		}
 		if e.workers < 1 {
 			return nil, fmt.Errorf("stateless.timer_workers: at least 1")
 		}
+		if size, err = n.String("cache", size); err != nil {
+			return nil, fmt.Errorf("stateless: %w", err)
+		}
+		if reads, err = n.String("reads", reads); err != nil {
+			return nil, fmt.Errorf("stateless: %w", err)
+		}
 	}
+	// The entity cache (compiler plan 0058): records by identifier from the
+	// instance's memory while they have not changed; reads: linearizable
+	// reads every one from the store.
+	limit, err := kind.ParseSize(size)
+	if err != nil {
+		return nil, fmt.Errorf("stateless.cache: %w", err)
+	}
+	switch reads {
+	case "cached":
+		kc.Cache = kind.NewEntityCache(limit)
+	case "linearizable":
+	default:
+		return nil, fmt.Errorf("stateless.reads: %q — cached or linearizable", reads)
+	}
+	k, err := h.NewKernel(kc)
+	if err != nil {
+		return nil, err
+	}
+	e.k = k
 	cfg := h.Config()
 	for _, ms := range h.MainStores() {
 		src, ok := ms.Store.(kind.EffectSource)
