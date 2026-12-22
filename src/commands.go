@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/tycheg/reasonr-engine/kind"
-	"github.com/tycheg/reasonr-engine/port"
-	"github.com/tycheg/reasonr-engine/port/registry"
+	"github.com/reasonr-lang/reasonr-engine/kind"
+	"github.com/reasonr-lang/reasonr-engine/port"
+	"github.com/reasonr-lang/reasonr-engine/port/registry"
 )
 
 // The commands of the stateless engine's main store: reasonrd timers retry

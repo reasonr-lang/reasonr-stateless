@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/tycheg/reasonr-engine/kind"
-	"github.com/tycheg/reasonr-engine/kind/kindtest"
-	stateless "github.com/tycheg/reasonr-stateless/src"
+	"github.com/reasonr-lang/reasonr-engine/kind"
+	"github.com/reasonr-lang/reasonr-engine/kind/kindtest"
+	stateless "github.com/reasonr-lang/reasonr-stateless/src"
 )
 
 // TestKind: linking the package registers the stateless kind, the default
